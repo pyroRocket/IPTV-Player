@@ -37,6 +37,7 @@ class PlaybackSettings {
     this.decoder = Decoder.hardware,
     this.deinterlace = Deinterlace.auto,
     this.smoothScaling = true,
+    this.largeBuffer = false,
   });
 
   final Decoder decoder;
@@ -46,23 +47,34 @@ class PlaybackSettings {
   /// resolutions. Turning it off uses mpv's higher-quality scalers.
   final bool smoothScaling;
 
-  PlaybackSettings copyWith({Decoder? decoder, Deinterlace? deinterlace, bool? smoothScaling}) =>
-      PlaybackSettings(
-        decoder: decoder ?? this.decoder,
-        deinterlace: deinterlace ?? this.deinterlace,
-        smoothScaling: smoothScaling ?? this.smoothScaling,
-      );
+  /// For unstable connections: read further ahead and wait for a few seconds
+  /// of video before (re)starting, so short dropouts don't interrupt playback.
+  final bool largeBuffer;
+
+  PlaybackSettings copyWith({
+    Decoder? decoder,
+    Deinterlace? deinterlace,
+    bool? smoothScaling,
+    bool? largeBuffer,
+  }) => PlaybackSettings(
+    decoder: decoder ?? this.decoder,
+    deinterlace: deinterlace ?? this.deinterlace,
+    smoothScaling: smoothScaling ?? this.smoothScaling,
+    largeBuffer: largeBuffer ?? this.largeBuffer,
+  );
 
   static PlaybackSettings load(SharedPreferences p) => PlaybackSettings(
     decoder: Decoder.values.asNameMap()[p.getString('pb.decoder')] ?? Decoder.hardware,
     deinterlace: Deinterlace.values.asNameMap()[p.getString('pb.deint')] ?? Deinterlace.auto,
     smoothScaling: p.getBool('pb.smooth') ?? true,
+    largeBuffer: p.getBool('pb.largeBuffer') ?? false,
   );
 
   Future<void> save(SharedPreferences p) async {
     await p.setString('pb.decoder', decoder.name);
     await p.setString('pb.deint', deinterlace.name);
     await p.setBool('pb.smooth', smoothScaling);
+    await p.setBool('pb.largeBuffer', largeBuffer);
   }
 
   VideoControllerConfiguration get videoConfig => VideoControllerConfiguration(
@@ -90,12 +102,16 @@ Future<void> _configure(Player player, PlaybackSettings s, bool preview) async {
   if (p is! NativePlayer) return;
   final props = <String, String>{
     'user-agent': userAgent,
-    'network-timeout': '20',
+    'network-timeout': s.largeBuffer ? '30' : '20',
     // Let ffmpeg ride out short network hiccups on live streams.
     'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
     // Read ahead a few seconds so network jitter doesn't turn into stutter.
     'cache': 'yes',
-    'demuxer-readahead-secs': preview ? '2' : '8',
+    'demuxer-readahead-secs': preview ? '2' : (s.largeBuffer ? '30' : '8'),
+    // After a stall, wait for this much video before resuming, so playback
+    // doesn't stop-start on a shaky connection.
+    'cache-pause-wait': s.largeBuffer ? '5' : '1',
+    if (s.largeBuffer && !preview) 'cache-pause-initial': 'yes',
     // Let mpv drop late frames instead of falling further behind.
     'framedrop': 'vo',
     if (s.deinterlace == Deinterlace.on) 'deinterlace': 'yes',

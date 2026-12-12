@@ -226,6 +226,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     value: s.smoothScaling,
                     onChanged: (v) => set(() => s = s.copyWith(smoothScaling: v)),
                   ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Large network buffer'),
+                    subtitle: const Text(
+                      'For unstable connections. Channels take a few seconds longer to start, '
+                      'but short dropouts no longer interrupt playback.',
+                    ),
+                    value: s.largeBuffer,
+                    onChanged: (v) => set(() => s = s.copyWith(largeBuffer: v)),
+                  ),
                   const Text(
                     'Tip: press I (or the ⓘ button) while watching to see playback stats.',
                     style: TextStyle(color: muted, fontSize: 12),
@@ -503,6 +513,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     _signOut();
                   case 'guide':
                     _guideSettings();
+                  case 'connection':
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LoginScreen(storage: widget.storage, editing: _profile),
+                      ),
+                    );
                   case 'playback':
                     _playbackSettings();
                 }
@@ -518,6 +534,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ].join('\n'),
                   ),
                 ),
+                const PopupMenuItem(value: 'connection', child: Text('Connection settings')),
                 const PopupMenuItem(value: 'playback', child: Text('Playback settings')),
                 const PopupMenuItem(value: 'guide', child: Text('TV guide settings')),
                 const PopupMenuItem(value: 'out', child: Text('Switch account')),

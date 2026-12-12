@@ -65,6 +65,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _started = false;
   DateTime? _startedAt;
   int _reconnects = 0;
+
+  /// Full passes through all formats before showing an error (flaky networks).
+  int _startRetries = 0;
+  static const _maxStartRetries = 2;
+
+  /// Where a movie/episode was when its connection dropped, to continue from.
+  Duration? _resumeAt;
   String? _error;
   String? _status;
   String? _httpError;
@@ -165,7 +172,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() {
       _started = false;
       _error = null;
-      _status = reconnect ? 'Reconnecting…' : 'Loading…';
+      _status = reconnect ? 'Reconnecting…' : (_startRetries > 0 ? _status : 'Loading…');
     });
     if (!reconnect) _reconnects = 0;
     _httpError = null;
@@ -173,12 +180,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _configured.then((_) {
       if (gen == _gen && mounted) _player.open(Media(src, httpHeaders: const {'User-Agent': userAgent}));
     });
-    // If a format hangs, try the next one instead of waiting forever.
-    if (_sourceIndex + 1 < _item.sources.length) {
-      _startTimer = Timer(const Duration(seconds: 20), () {
-        if (gen == _gen && !_started) _failed('Timed out');
-      });
-    }
+    // If a stream hangs, try the next format (or retry) instead of waiting forever.
+    _startTimer = Timer(Duration(seconds: _sourceIndex + 1 < _item.sources.length ? 20 : 30), () {
+      if (gen == _gen && !_started) _failed('Timed out');
+    });
     _showOverlay();
   }
 
@@ -188,7 +193,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _started = true;
       _startedAt = DateTime.now();
       _status = null;
+      _startRetries = 0;
     });
+    final resume = _resumeAt;
+    if (resume != null) {
+      _resumeAt = null;
+      _player.seek(resume);
+    }
     _watchRange();
     // Frame info (interlaced or not) is known once a couple of frames decode.
     final gen = _gen;
@@ -204,19 +215,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _open();
       return;
     }
-    if (_started && _live) {
-      // A stream that played for a while and then dropped: reconnect.
+    if (_started) {
+      // A stream that played for a while and then dropped: reconnect, with
+      // growing gaps (1, 2, 4, 6, 8 s). Movies/episodes continue where they were.
       if (_startedAt != null && DateTime.now().difference(_startedAt!) > const Duration(seconds: 60)) {
         _reconnects = 0;
       }
-      if (_reconnects < 3) {
+      if (_reconnects < 5 && !_definite(reason)) {
         _reconnects++;
-        Future.delayed(Duration(seconds: _reconnects), () {
+        if (!_live && _player.state.position > Duration.zero) _resumeAt = _player.state.position;
+        final wait = const [1, 2, 4, 6, 8][_reconnects - 1];
+        Future.delayed(Duration(seconds: wait), () {
           if (mounted && gen == _gen) _open(reconnect: true);
         });
-        setState(() => _status = 'Reconnecting…');
+        setState(() => _status = 'Connection lost, reconnecting…');
         return;
       }
+    } else if (_startRetries < _maxStartRetries && !_definite(reason)) {
+      // Every format failed to start. On a flaky connection that's often
+      // temporary, so go round again before giving up.
+      _startRetries++;
+      _sourceIndex = 0;
+      setState(() => _status = 'Connection problem, retrying ($_startRetries of $_maxStartRetries)…');
+      Future.delayed(Duration(seconds: _startRetries * 2), () {
+        if (mounted && gen == _gen) _open();
+      });
+      return;
     }
     if (_error != null) return;
     _startTimer?.cancel();
@@ -228,6 +252,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _error != null) _retryFocus.requestFocus();
     });
+  }
+
+  /// Errors that retrying won't fix (refused, not found, unreadable).
+  bool _definite(String raw) {
+    final r = raw.toLowerCase();
+    return r.contains('401') || r.contains('403') || r.contains('404') || r.contains('recognize');
   }
 
   String _friendly(String raw) {
@@ -251,6 +281,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _index = (_index + delta) % widget.items.length;
       if (_index < 0) _index += widget.items.length;
       _sourceIndex = 0;
+      _startRetries = 0;
+      _resumeAt = null;
       _error = null;
       _status = 'Loading…';
     });
@@ -504,6 +536,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 focusNode: _retryFocus,
                 onPressed: () {
                   _sourceIndex = 0;
+                  _startRetries = 0;
                   _open();
                   _focus.requestFocus();
                 },
