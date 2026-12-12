@@ -10,9 +10,11 @@ import '../models.dart';
 import '../playback.dart';
 import '../sources/source.dart';
 import '../storage.dart';
+import 'channel_preview.dart';
 import 'guide_view.dart';
 import 'login_screen.dart';
 import 'player_screen.dart';
+import 'preview.dart';
 import 'series_screen.dart';
 import 'sports_zone.dart';
 import 'theme.dart';
@@ -52,6 +54,11 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _epgError;
   bool _guide = false;
   late bool _showPreview = widget.storage.guidePreview;
+
+  /// Preview player shared by the channel list pane and the guide, and the
+  /// channel the list pane shows.
+  late final _preview = PreviewPlayer(() => _playback);
+  MediaItem? _sel;
   Timer? _tick;
   bool _sportsPanel = false;
   double _width = 0;
@@ -79,6 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _tick?.cancel();
     _search.dispose();
     _listScroll.dispose();
+    _preview.dispose();
     super.dispose();
   }
 
@@ -275,6 +283,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _togglePreview() {
     setState(() => _showPreview = !_showPreview);
     widget.storage.setGuidePreview(_showPreview);
+    if (!_showPreview) _preview.stop(release: true);
   }
 
   void _setSection(Section s) {
@@ -332,6 +341,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final playable = list.where((i) => i.playable).toList();
+    // Many accounts allow one stream at a time: free the preview first.
+    await _preview.stop();
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PlayerScreen(
@@ -344,7 +356,33 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    final sel = _selected;
+    if (_previewPane && sel != null) _preview.schedule(sel);
+  }
+
+  /// Whether the channel list shows its preview pane (wide Live TV list; the
+  /// guide has its own, and the Sports Zone panel takes the same space).
+  bool get _previewPane =>
+      _width >= 720 &&
+      _showPreview &&
+      _section == Section.live &&
+      !_guide &&
+      !(_sportsPanel && _width >= 1100) &&
+      _catalogs.containsKey(Section.live);
+
+  /// The channel in the preview pane: the last one focused or clicked, or the
+  /// first in the list.
+  MediaItem? get _selected {
+    final items = _items;
+    final sel = _sel;
+    if (sel != null && items.contains(sel)) return sel;
+    return items.firstOrNull;
+  }
+
+  void _select(MediaItem item) {
+    if (_sel?.key != item.key) setState(() => _sel = item);
   }
 
   Future<void> _signOut() async {
@@ -486,6 +524,14 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: const Icon(Icons.emoji_events_outlined),
               selectedIcon: const Icon(Icons.emoji_events, color: accent),
             ),
+            if (_section == Section.live && !_guide && wide)
+              IconButton(
+                tooltip: _showPreview ? 'Hide preview (P)' : 'Show preview (P)',
+                isSelected: _showPreview,
+                onPressed: _togglePreview,
+                icon: const Icon(Icons.picture_in_picture_alt_outlined),
+                selectedIcon: const Icon(Icons.picture_in_picture_alt, color: accent),
+              ),
             if (_section == Section.live)
               IconButton(
                 tooltip: _guide ? 'Channel list' : 'TV guide',
@@ -568,7 +614,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _wideBody() {
     final c = _catalogs[_section];
-    return Row(
+    final row = Row(
       children: [
         SizedBox(
           width: 260,
@@ -576,11 +622,32 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const VerticalDivider(width: 1, color: line),
         Expanded(child: FocusTraversalGroup(child: _list())),
+        if (_previewPane) ...[
+          const VerticalDivider(width: 1, color: line),
+          SizedBox(
+            width: (_width * 0.3).clamp(300.0, 420.0),
+            child: ChannelPreviewPane(
+              preview: _preview,
+              item: _selected,
+              epg: _epg,
+              favorite: _selected != null && _favs.contains(_selected!.key),
+              onWatch: () => _open(_selected!, _items),
+              onFavorite: () => _toggleFav(_selected!),
+              onClose: _togglePreview,
+            ),
+          ),
+        ],
         if (_sportsPanel && _width >= 1100) ...[
           const VerticalDivider(width: 1, color: line),
           SizedBox(width: 420, child: _sportsZone(onClose: () => setState(() => _sportsPanel = false))),
         ],
       ],
+    );
+    // P shows/hides the channel list preview (the guide has its own binding).
+    if (_section != Section.live || _guide) return row;
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.keyP): _togglePreview},
+      child: row,
     );
   }
 
@@ -636,10 +703,12 @@ class _HomeScreenState extends State<HomeScreen> {
         onPlay: (it, list) => _open(it, list),
         showPreview: _showPreview,
         onTogglePreview: _togglePreview,
-        playback: _playback,
+        preview: _preview,
       );
     }
     final now = DateTime.now();
+    final pane = _previewPane;
+    final sel = pane ? _selected : null;
     return Column(
       children: [
         if (_query.isNotEmpty)
@@ -675,12 +744,29 @@ class _HomeScreenState extends State<HomeScreen> {
                   itemBuilder: (_, i) {
                     final it = items[i];
                     final on = it.kind == ItemKind.live ? _epg?.nowFor(it, now) : null;
+                    if (!pane) {
+                      return ItemTile(
+                        item: it,
+                        subtitle: on?.title,
+                        progress: on?.progressAt(now),
+                        favorite: _favs.contains(it.key),
+                        onTap: () => _open(it, items),
+                        onFavorite: () => _toggleFav(it),
+                      );
+                    }
+                    // With the preview pane: focus (remote/keyboard) or a click
+                    // previews a channel; OK or a second click watches it.
+                    final selected = it.key == sel?.key;
                     return ItemTile(
                       item: it,
                       subtitle: on?.title,
                       progress: on?.progressAt(now),
                       favorite: _favs.contains(it.key),
-                      onTap: () => _open(it, items),
+                      selected: selected,
+                      onFocusChange: (f) {
+                        if (f) _select(it);
+                      },
+                      onTap: () => selected ? _open(it, items) : _select(it),
                       onFavorite: () => _toggleFav(it),
                     );
                   },

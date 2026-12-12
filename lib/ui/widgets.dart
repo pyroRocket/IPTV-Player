@@ -45,6 +45,8 @@ class ItemTile extends StatelessWidget {
     required this.onFavorite,
     this.autofocus = false,
     this.playing = false,
+    this.selected = false,
+    this.onFocusChange,
     this.subtitle,
     this.progress,
   });
@@ -56,6 +58,10 @@ class ItemTile extends StatelessWidget {
   final double? progress;
   final bool favorite;
   final bool playing;
+
+  /// Highlighted as the row shown in a preview pane.
+  final bool selected;
+  final ValueChanged<bool>? onFocusChange;
   final bool autofocus;
   final VoidCallback onTap;
   final VoidCallback? onFavorite;
@@ -68,10 +74,16 @@ class ItemTile extends StatelessWidget {
         children: [
           Expanded(
             child: Material(
-              color: playing ? panel2 : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              color: playing || selected ? panel2 : Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: selected
+                    ? BorderSide(color: accent.withValues(alpha: 0.7), width: 1.5)
+                    : BorderSide.none,
+              ),
               child: InkWell(
                 autofocus: autofocus,
+                onFocusChange: onFocusChange,
                 borderRadius: BorderRadius.circular(10),
                 onTap: onTap,
                 child: Padding(

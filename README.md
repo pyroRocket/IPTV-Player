@@ -10,6 +10,8 @@ No subscriptions, no ads, no bundled channels. Sign in with your provider's deta
 - **TV guide (EPG):** uses your provider's guide automatically (Xtream `xmltv.php` or the M3U's
   `x-tvg-url`), or any XMLTV address you set. Shows what's on now in the channel list and player,
   plus a full guide grid with a live preview pane and refresh
+- **Channel preview:** on wider screens the Live TV list has a side pane that plays the
+  highlighted channel, with what's on now, what's up next and a Watch button (P shows/hides it)
 - **Sports Zone:** pick competitions and follow teams to see live scores, results and upcoming
   fixtures, with the channels in *your* playlist showing each match (found through your TV guide
   and the broadcasters ESPN lists) and a one-click Watch button
