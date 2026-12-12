@@ -15,7 +15,10 @@ No subscriptions, no ads, no bundled channels. Sign in with your provider's deta
   and the broadcasters ESPN lists) and a one-click Watch button
 - Plays nearly any stream format (MPEG-TS, HLS, MKV, MP4; H.264/HEVC; AAC/AC3/E-AC3) using
   [mpv](https://mpv.io) through [media_kit](https://github.com/media-kit/media-kit)
-- Tries the next stream format automatically if one fails, and reconnects dropped live streams
+- Copes with unstable connections: retries channels that fail to start, reconnects dropped
+  streams (movies continue where they were), and retries playlist and guide downloads
+- Change an account's server, login, playlist link or guide address any time
+  (**Account → Connection settings**, or the edit button on saved accounts)
 - Works with a TV remote: every screen can be driven with the D-pad, OK and Back buttons
 
 Your logins and favorites are stored only on the device. The app talks directly to your provider.
@@ -98,6 +101,8 @@ Account menu → **Playback settings**:
   compatibility mode if video is black or glitchy.
 - **Deinterlacing:** automatic by default, which smooths interlaced channels (common for live
   sports and 1080i broadcasts).
+- **Large network buffer:** for unstable connections. Channels take a few seconds longer to start,
+  but short dropouts no longer interrupt playback.
 - **Smooth playback:** on by default. Uses lighter video scaling so weaker graphics chips keep up.
 
 If playback stutters, press **I** while watching. "Dropped frames" going up or "Decoder: Software"

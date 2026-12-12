@@ -29,6 +29,19 @@ class Storage {
     await _prefs.setString('lastProfile', p.id);
   }
 
+  /// Replaces a saved account with edited details. Favorites move with it
+  /// even if the server or username (and so the account's id) changed.
+  Future<void> replaceProfile(Profile old, Profile updated) async {
+    if (old.id != updated.id) {
+      final favs = favorites(old);
+      if (favs.isNotEmpty) await setFavorites(updated, {...favorites(updated), ...favs});
+      await _prefs.remove('fav|${old.id}');
+    }
+    final list = profiles.where((x) => x.id != old.id && x.id != updated.id).toList()..insert(0, updated);
+    await _prefs.setString('profiles', jsonEncode(list.map((e) => e.toJson()).toList()));
+    await _prefs.setString('lastProfile', updated.id);
+  }
+
   Future<void> removeProfile(Profile p) async {
     final list = profiles.where((x) => x.id != p.id).toList();
     await _prefs.setString('profiles', jsonEncode(list.map((e) => e.toJson()).toList()));
