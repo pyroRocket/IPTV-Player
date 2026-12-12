@@ -2,13 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 
 import '../epg/epg.dart';
 import '../models.dart';
-import '../playback.dart';
-import '../sources/net.dart';
+import 'preview.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -32,7 +29,7 @@ class GuideView extends StatefulWidget {
     required this.onPlay,
     required this.showPreview,
     required this.onTogglePreview,
-    required this.playback,
+    required this.preview,
   });
 
   final List<MediaItem> channels;
@@ -45,7 +42,9 @@ class GuideView extends StatefulWidget {
   final Future<void> Function(MediaItem item, List<MediaItem> list) onPlay;
   final bool showPreview;
   final VoidCallback onTogglePreview;
-  final PlaybackSettings playback;
+
+  /// Shared with the channel list's preview pane.
+  final PreviewPlayer preview;
 
   @override
   State<GuideView> createState() => _GuideViewState();
@@ -58,13 +57,7 @@ class _GuideViewState extends State<GuideView> {
   Programme? _selProg;
   Timer? _tick;
 
-  // Preview pane player, created only while the pane is visible.
-  Player? _player;
-  VideoController? _video;
-  String? _previewKey;
-  String? _previewError;
-  Timer? _previewTimer;
-  StreamSubscription? _previewErr;
+  PreviewPlayer get _preview => widget.preview;
 
   @override
   void initState() {
@@ -86,8 +79,8 @@ class _GuideViewState extends State<GuideView> {
   @override
   void didUpdateWidget(GuideView old) {
     super.didUpdateWidget(old);
-    if (!widget.showPreview && old.showPreview) _stopPreview(dispose: true);
-    if (widget.showPreview && !old.showPreview && _selItem != null) _schedulePreview(_selItem!);
+    if (!widget.showPreview && old.showPreview) _preview.stop(release: true);
+    if (widget.showPreview && !old.showPreview && _selItem != null) _preview.schedule(_selItem!);
     if (widget.epg != old.epg && _selItem != null && _selProg == null) {
       _selProg = widget.epg?.nowFor(_selItem!);
     }
@@ -97,8 +90,7 @@ class _GuideViewState extends State<GuideView> {
   @override
   void dispose() {
     _tick?.cancel();
-    _previewTimer?.cancel();
-    _stopPreview(dispose: true);
+    _preview.stop();
     _scroll.dispose();
     super.dispose();
   }
@@ -130,54 +122,14 @@ class _GuideViewState extends State<GuideView> {
       _selItem = item;
       _selProg = p;
     });
-    if (widget.showPreview) _schedulePreview(item);
-  }
-
-  void _schedulePreview(MediaItem item) {
-    _previewTimer?.cancel();
-    if (_previewKey == item.key) return;
-    // Wait until focus rests, so scrolling doesn't open a stream per row.
-    _previewTimer = Timer(const Duration(milliseconds: 900), () => _startPreview(item));
-  }
-
-  Future<void> _startPreview(MediaItem item) async {
-    if (!mounted || !widget.showPreview || item.sources.isEmpty) return;
-    if (_player == null) {
-      final (p, v, ready) = createPlayer(widget.playback, preview: true);
-      _player = p;
-      _video = v;
-      _previewErr = p.stream.error.listen((e) {
-        if (e.startsWith('Failed to open') && mounted) setState(() => _previewError = 'Preview unavailable');
-      });
-      await ready;
-    }
-    setState(() {
-      _previewKey = item.key;
-      _previewError = null;
-    });
-    await _player!.open(Media(item.sources.first, httpHeaders: const {'User-Agent': userAgent}));
-  }
-
-  Future<void> _stopPreview({bool dispose = false}) async {
-    _previewTimer?.cancel();
-    _previewKey = null;
-    final p = _player;
-    if (p == null) return;
-    if (dispose) {
-      _previewErr?.cancel();
-      _player = null;
-      _video = null;
-      await p.dispose();
-    } else {
-      await p.stop();
-    }
+    if (widget.showPreview) _preview.schedule(item);
   }
 
   Future<void> _play(MediaItem item) async {
     // Many accounts allow one stream at a time: free the preview first.
-    await _stopPreview();
+    await _preview.stop();
     await widget.onPlay(item, widget.channels);
-    if (mounted && widget.showPreview && _selItem != null) _schedulePreview(_selItem!);
+    if (mounted && widget.showPreview && _selItem != null) _preview.schedule(_selItem!);
   }
 
   void _activate(MediaItem item, Programme? p) {
@@ -330,22 +282,9 @@ class _GuideViewState extends State<GuideView> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: ColoredBox(
-                color: Colors.black,
-                child: _video != null && _previewKey != null && _previewError == null
-                    ? Video(controller: _video!, controls: NoVideoControls, fill: Colors.black)
-                    : Center(
-                        child: Text(
-                          _previewError ?? (item == null ? 'Select a channel' : 'Loading preview…'),
-                          style: const TextStyle(color: muted),
-                        ),
-                      ),
-              ),
-            ),
+          PreviewVideo(
+            preview: _preview,
+            placeholder: item == null ? 'Select a channel' : 'Loading preview…',
           ),
           const SizedBox(width: 16),
           Expanded(
