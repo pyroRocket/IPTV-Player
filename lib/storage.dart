@@ -106,4 +106,12 @@ class Storage {
 
   bool get sportsTeamsOnly => _prefs.getBool('sports.teamsOnly') ?? false;
   Future<void> setSportsTeamsOnly(bool v) => _prefs.setBool('sports.teamsOnly', v);
+
+  /// Display size (text and row scale), see ui/display.dart.
+  double get displayScale => _prefs.getDouble('ui.scale') ?? 1.0;
+  Future<void> setDisplayScale(double v) => _prefs.setDouble('ui.scale', v);
+
+  /// Whether the channel list shows a preview pane on wide screens.
+  bool get listPreview => _prefs.getBool('listPreview') ?? true;
+  Future<void> setListPreview(bool v) => _prefs.setBool('listPreview', v);
 }

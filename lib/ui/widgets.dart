@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'package:flutter/services.dart';
+
+import '../device.dart';
 import '../models.dart';
 import 'theme.dart';
 
@@ -67,63 +70,81 @@ class ItemTile extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Material(
-              color: playing ? panel2 : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-              child: InkWell(
-                autofocus: autofocus,
+            // Menu button on a remote (or the keyboard's Menu key) toggles favorite.
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (_, e) {
+                if (e is KeyDownEvent &&
+                    e.logicalKey == LogicalKeyboardKey.contextMenu &&
+                    onFavorite != null) {
+                  onFavorite!();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Material(
+                color: playing ? panel2 : Colors.transparent,
                 borderRadius: BorderRadius.circular(10),
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Row(
-                    children: [
-                      Logo(item),
-                      const SizedBox(width: 12),
-                      if (item.number != null) ...[
-                        SizedBox(
-                          width: 44,
-                          child: Text('${item.number}', style: const TextStyle(color: muted)),
-                        ),
-                      ],
-                      Expanded(
-                        child: subtitle == null
-                            ? Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis)
-                            : Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  Text(
-                                    subtitle!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(color: muted, fontSize: 12),
-                                  ),
-                                  if (progress != null)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 3, right: 24),
-                                      child: LinearProgressIndicator(
-                                        value: progress,
-                                        minHeight: 2,
-                                        backgroundColor: line,
-                                      ),
+                child: InkWell(
+                  autofocus: autofocus,
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Row(
+                      children: [
+                        Logo(item),
+                        const SizedBox(width: 12),
+                        if (item.number != null) ...[
+                          SizedBox(
+                            width: 44,
+                            child: Text('${item.number}', style: const TextStyle(color: muted)),
+                          ),
+                        ],
+                        Expanded(
+                          child: subtitle == null
+                              ? Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis)
+                              : Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    Text(
+                                      subtitle!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(color: muted, fontSize: 12),
                                     ),
-                                ],
-                              ),
-                      ),
-                      if (item.kind == ItemKind.series) const Icon(Icons.chevron_right, color: muted),
-                    ],
+                                    if (progress != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 3, right: 24),
+                                        child: LinearProgressIndicator(
+                                          value: progress,
+                                          minHeight: 2,
+                                          backgroundColor: line,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                        ),
+                        if (item.kind == ItemKind.series) const Icon(Icons.chevron_right, color: muted),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
           if (onFavorite != null)
-            IconButton(
-              tooltip: favorite ? 'Remove from favorites' : 'Add to favorites',
-              onPressed: onFavorite,
-              icon: Icon(favorite ? Icons.star : Icons.star_border, color: favorite ? star : muted),
+            // On a TV the star isn't a stop when moving with the remote; Menu toggles it.
+            ExcludeFocus(
+              excluding: Device.isTv,
+              child: IconButton(
+                tooltip: favorite ? 'Remove from favorites' : 'Add to favorites',
+                onPressed: onFavorite,
+                icon: Icon(favorite ? Icons.star : Icons.star_border, color: favorite ? star : muted),
+              ),
             ),
         ],
       ),
